@@ -87,6 +87,48 @@ class TestDatabase(unittest.TestCase):
 
         self.assertEqual(repository.get_admin_preferences(admin_id), updated)
 
+    def test_new_board_and_scenario_names_use_persistent_counters(self):
+        repository = Repository()
+        admin_id = repository.create_admin("counter_admin", "secure password")
+        folder_id = repository.create_folder(admin_id, None, "Lessons")
+        case_id = repository.create_case(folder_id, "Bridge")
+        hands = {seat: "" for seat in ("SOUTH", "WEST", "NORTH", "EAST")}
+
+        first_board_id = repository.save_board(
+            case_id,
+            hands,
+            "SOUTH",
+            "NONE",
+        )
+        self.assertEqual(
+            repository.get_board_by_id(first_board_id).description,
+            "Board #1",
+        )
+        self.assertEqual(repository.get_next_board_name(), "Board #2")
+        repository.delete_board(first_board_id)
+        self.assertEqual(repository.get_next_board_name(), "Board #2")
+
+        second_board_id = repository.save_board(
+            case_id,
+            hands,
+            "SOUTH",
+            "NONE",
+        )
+        first_scenario_id = repository.create_scenario(
+            second_board_id,
+            "",
+            "SOUTH",
+            "",
+            "NONE",
+            0,
+            "[]",
+        )
+        self.assertEqual(
+            repository.get_scenario_by_id(first_scenario_id).name,
+            "Scenario #1",
+        )
+        self.assertEqual(repository.get_next_scenario_name(), "Scenario #2")
+
     def test_existing_preference_database_migrates_suit_size_range(self):
         legacy_path = os.path.join(self.temp_dir.name, "legacy_preferences.db")
         schema_path = Path(__file__).resolve().parents[1] / "schema.sql"

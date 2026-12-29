@@ -35,7 +35,7 @@ class DdsWrapper:
     def normalize_source_folder(
             source_folder: str | Path | None,
     ) -> Path:
-        repository_root = Path(__file__).resolve().parents[2]
+        repository_root = Path(__file__).resolve().parents[4]
         folder = (
             repository_root / "dds"
             if source_folder is None

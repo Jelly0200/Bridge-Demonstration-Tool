@@ -42,6 +42,18 @@ class ScenarioEditorDialog(QDialog):
         layout = QVBoxLayout(self)
         form = QFormLayout()
 
+        self.name_input = QLineEdit(
+            self.scenario.name
+            if self.scenario and self.scenario.name
+            else (
+                f"Scenario #{self.scenario.id}"
+                if self.scenario
+                else self.repo.get_next_scenario_name()
+            )
+        )
+        self.name_input.setPlaceholderText("Suggested scenario name")
+        form.addRow("Scenario name:", self.name_input)
+
         self.bidding_route_input = QLineEdit(
             self.scenario.bidding_route if self.scenario else ""
         )
@@ -161,6 +173,7 @@ class ScenarioEditorDialog(QDialog):
                     is_targeted,
                     target_sequence,
                     self.information_input.toPlainText(),
+                    self.name_input.text().strip(),
                 )
                 self.saved_scenario_id = self.scenario.id
             else:
@@ -172,6 +185,7 @@ class ScenarioEditorDialog(QDialog):
                     risk_status,
                     is_targeted,
                     target_sequence,
+                    name=self.name_input.text().strip(),
                     information=self.information_input.toPlainText(),
                 )
         except sqlite3.Error as error:

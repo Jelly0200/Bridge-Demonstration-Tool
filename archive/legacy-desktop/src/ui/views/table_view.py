@@ -410,7 +410,7 @@ class TableView(QWidget):
             alignment=Qt.AlignmentFlag.AlignCenter,
         )
         self.info_overlay = QWidget(self)
-        self.info_overlay.setFixedHeight(72)
+        self.info_overlay.setFixedHeight(112)
         self.info_overlay.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents,
             True,
@@ -423,9 +423,10 @@ class TableView(QWidget):
             self.info_overlay,
         )
         self.center_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.center_info.setMinimumHeight(66)
+        self.center_info.setMinimumHeight(96)
         self.center_info.setWordWrap(True)
-        self.center_info.setMaximumWidth(460)
+        self.center_info.setMinimumWidth(460)
+        self.center_info.setMaximumWidth(680)
         self.center_info.setStyleSheet(
             "background-color: rgba(15, 23, 42, 238); "
             "border: 1px solid rgba(56, 189, 248, 170); "
@@ -701,16 +702,11 @@ class TableView(QWidget):
             self.table_canvas.height(),
         )
         self.table_canvas.lower()
-        overlay_height = (
-            self.info_overlay.height()
-            if self.test_playback_active
-            else 64
-        )
         self.info_overlay.setGeometry(
             0,
             0,
             self.width(),
-            overlay_height,
+            self.info_overlay.height(),
         )
         self.dds_slot.move(
             max(0, self.width() - self.dds_slot.width()),
@@ -1600,9 +1596,10 @@ class TableView(QWidget):
         else:
             self.center_info.setFont(QFont())
             self.btn_bidding.setFont(QFont())
-            self.center_info.setMinimumHeight(66)
-            self.center_info.setMaximumWidth(460)
-            self.info_overlay.setFixedHeight(72)
+            self.center_info.setMinimumHeight(96)
+            self.center_info.setMinimumWidth(460)
+            self.center_info.setMaximumWidth(680)
+            self.info_overlay.setFixedHeight(112)
             self.info_overlay.layout().setAlignment(
                 self.center_info,
                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
@@ -2575,7 +2572,9 @@ class TableView(QWidget):
             return
 
         if self._is_board_complete():
-            self.center_info.setText("Play complete.")
+            self.center_info.setText(
+                f"Play complete.\n{self._play_progress_text()}"
+            )
             self._update_scenario_controls()
             if self.current_mode == "DEMONSTRATION":
                 self._show_demonstration_result()
@@ -2583,7 +2582,8 @@ class TableView(QWidget):
         elif self.rule_mode == "TARGET":
             self.center_info.setText(
                 f"Target play: {self.target_index}/{len(self.target_sequence)}"
-                f"\nNext: {self.game.current_player or '—'}"
+                f"\nNext: {self.game.current_player or '—'}\n"
+                f"{self._play_progress_text()}"
             )
         else:
             risk_status = (self.scenario.risk_status or "").strip().upper()
@@ -2594,6 +2594,29 @@ class TableView(QWidget):
                 f"{contract_text}\n"
                 f"Declarer: {self.scenario.declarer.title()}\n"
                 f"To play: "
-                f"{self.game.current_player.title() if self.game.current_player else '—'}"
+                f"{self.game.current_player.title() if self.game.current_player else '—'}\n"
+                f"{self._play_progress_text()}"
             )
         self._update_scenario_controls()
+
+    def _play_progress_text(self) -> str:
+        declarer_side = self.PARTNERS[self.game.declarer]
+        declarer_tricks = sum(
+            self.game.tricks_won[seat] for seat in declarer_side
+        )
+        contract = BridgeLogic.parse_call(self.scenario.contract)
+        tricks_required = (
+            contract["level"] + 6
+            if contract and contract.get("type") == "BID"
+            else 0
+        )
+        tricks_played = len(self.game.completed_tricks) + bool(
+            self.game.current_trick
+        )
+        language = self.language_controller.language
+        won_label = translate_text("Declarer tricks: ", language)
+        played_label = translate_text("Tricks played: ", language)
+        return (
+            f"{won_label}{declarer_tricks}/{tricks_required}  "
+            f"{played_label}{tricks_played}/13"
+        )

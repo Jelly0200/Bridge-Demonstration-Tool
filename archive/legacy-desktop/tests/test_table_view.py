@@ -89,6 +89,34 @@ class TestTableView(unittest.TestCase):
             ["Bidding", "Start"],
         )
 
+    def test_center_signal_tracks_contract_and_play_progress(self):
+        scenario = Scenario(
+            id=1,
+            board_id=1,
+            bidding_route="1NT PASS PASS PASS",
+            declarer="SOUTH",
+            contract="1NT",
+        )
+        self.table.load_board(
+            self.board,
+            self.configuration,
+            scenario,
+        )
+        self.assertIn("Declarer tricks: 0/7", self.table.center_info.text())
+        self.assertIn("Tricks played: 0/13", self.table.center_info.text())
+
+        for _ in range(4):
+            player = self.table.game.current_player
+            card = self.table.game.get_legal_cards(player)[0]
+            self.assertTrue(self.table.game.play_card(player, card))
+        self.table._update_center_info()
+
+        self.assertIn("Tricks played: 1/13", self.table.center_info.text())
+        self.table.language_controller.set_language("zh")
+        self.table._update_center_info()
+        self.assertIn("庄家赢墩：", self.table.center_info.text())
+        self.assertIn("已进行墩数：1/13", self.table.center_info.text())
+
     def test_contract_doubling_status_is_derived_from_bidding_route(self):
         scenario = Scenario(
             id=1,

@@ -26,6 +26,27 @@ class Repository:
     def __init__(self):
         self.db = DatabaseManager()
 
+    def _next_asset_name(self, table: str, label: str) -> str:
+        if table not in {"Board", "Scenario"}:
+            raise ValueError(f"Unsupported numbered asset table: {table}")
+        conn = self.db.get_connection()
+        try:
+            row = conn.execute(
+                "SELECT COALESCE(("
+                "SELECT seq FROM sqlite_sequence WHERE name = ?"
+                "), 0) + 1 AS NextId",
+                (table,),
+            ).fetchone()
+            return f"{label} #{row['NextId']}"
+        finally:
+            conn.close()
+
+    def get_next_board_name(self) -> str:
+        return self._next_asset_name("Board", "Board")
+
+    def get_next_scenario_name(self) -> str:
+        return self._next_asset_name("Scenario", "Scenario")
+
     def get_application_setting(self, key: str) -> Optional[str]:
         conn = self.db.get_connection()
         try:
@@ -1628,8 +1649,13 @@ class Repository:
                VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (case_id, config_id, south, west, north, east, description)
         )
-        conn.commit()
         last_id = cursor.lastrowid
+        if not (description or "").strip():
+            cursor.execute(
+                "UPDATE Board SET Description = ? WHERE Id = ?",
+                (f"Board #{last_id}", last_id),
+            )
+        conn.commit()
         conn.close()
         return last_id
 
@@ -1668,6 +1694,12 @@ class Repository:
                     ),
                 )
                 board_id = cursor.lastrowid
+                if not (description or "").strip():
+                    description = f"Board #{board_id}"
+                    cursor.execute(
+                        "UPDATE Board SET Description = ? WHERE Id = ?",
+                        (description, board_id),
+                    )
             else:
                 cursor.execute(
                     "SELECT BoardConfigurationId FROM Board WHERE Id = ?",
@@ -1785,8 +1817,13 @@ class Repository:
                 information,
             ),
         )
-        conn.commit()
         last_id = cursor.lastrowid
+        if not name.strip():
+            cursor.execute(
+                "UPDATE Scenario SET Name = ? WHERE Id = ?",
+                (f"Scenario #{last_id}", last_id),
+            )
+        conn.commit()
         conn.close()
         return last_id
 
@@ -1816,6 +1853,7 @@ class Repository:
         is_targeted: int,
         targeted_sequence: Optional[str],
         information: Optional[str] = None,
+        name: Optional[str] = None,
     ):
         risk_status = BridgeLogic.derive_risk_status(
             (bidding_route or "").split()
@@ -1823,22 +1861,43 @@ class Repository:
         conn = self.db.get_connection()
         try:
             cursor = conn.cursor()
-            cursor.execute(
-                """UPDATE Scenario
-                   SET BiddingRoute = ?, Declarer = ?, Contract = ?, RiskStatus = ?,
-                       IsTargeted = ?, TargetedSequence = ?, Information = ?
-                   WHERE Id = ?""",
-                (
-                    bidding_route,
-                    declarer,
-                    contract,
-                    risk_status,
-                    is_targeted,
-                    targeted_sequence,
-                    information,
-                    scenario_id,
-                ),
-            )
+            if name is None:
+                cursor.execute(
+                    """UPDATE Scenario
+                       SET BiddingRoute = ?, Declarer = ?, Contract = ?,
+                           RiskStatus = ?, IsTargeted = ?, TargetedSequence = ?,
+                           Information = ?
+                       WHERE Id = ?""",
+                    (
+                        bidding_route,
+                        declarer,
+                        contract,
+                        risk_status,
+                        is_targeted,
+                        targeted_sequence,
+                        information,
+                        scenario_id,
+                    ),
+                )
+            else:
+                cursor.execute(
+                    """UPDATE Scenario
+                       SET Name = ?, BiddingRoute = ?, Declarer = ?, Contract = ?,
+                           RiskStatus = ?, IsTargeted = ?, TargetedSequence = ?,
+                           Information = ?
+                       WHERE Id = ?""",
+                    (
+                        name.strip(),
+                        bidding_route,
+                        declarer,
+                        contract,
+                        risk_status,
+                        is_targeted,
+                        targeted_sequence,
+                        information,
+                        scenario_id,
+                    ),
+                )
             if cursor.rowcount == 0:
                 raise LookupError(f"Scenario {scenario_id} was not found.")
             conn.commit()

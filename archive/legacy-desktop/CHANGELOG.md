@@ -66,3 +66,10 @@
 - Add a DDS source selector for disabled, registered, scanned, and Endplay providers, with persisted source choice and registered DDS-folder handling.
 - Add the `endplay_provider/` adapter interface, lazy Endplay loading, conditional Endplay 0.5.12 requirements for supported x64 CPython environments, and Windows Python 3.13 CI/runtime tests.
 - Document Windows Endplay setup and record a local DDS3-versus-Endplay performance benchmark with platform and variance limitations.
+
+## 2026-12-29
+
+- Lock asset-tree expansion and collapse during asset mutations and inline renaming; suggest persistent numbered board and scenario names.
+- Add a central-panel save action and show declarer tricks versus contract target and tricks played out of 13.
+- Improve board-editor sizing and card-picker styling, and allow randomizing remaining hands from PBN input.
+- Expand the central play signal for Chinese text and localize its trick counters.

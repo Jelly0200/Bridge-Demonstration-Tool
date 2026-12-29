@@ -910,6 +910,12 @@ class MainWindow(QMainWindow):
         self.btn_delete_asset.setToolTip("Delete the selected asset and its children (Delete).")
         self.btn_delete_asset.clicked.connect(self.delete_asset)
         asset_actions.addWidget(self.btn_delete_asset, 1, 0)
+        self.btn_save_changes = QPushButton("Save changes")
+        self.btn_save_changes.setToolTip(
+            "Save the current changes in the central panel."
+        )
+        self.btn_save_changes.clicked.connect(self.save_central_changes)
+        asset_actions.addWidget(self.btn_save_changes, 0, 2)
         self.btn_duplicate_asset = QPushButton("Duplicate")
         self.btn_duplicate_asset.clicked.connect(self.duplicate_asset)
         asset_actions.addWidget(self.btn_duplicate_asset, 1, 1)
@@ -947,6 +953,9 @@ class MainWindow(QMainWindow):
         self.tree_view.node_double_clicked.connect(self.on_asset_double_clicked)
         self.tree_view.itemChanged.connect(self.on_asset_renamed)
         self.tree_view.itemSelectionChanged.connect(self._update_asset_actions)
+        self.tree_view.mutation_state_changed.connect(
+            self._on_asset_tree_mutation_state_changed
+        )
         self.tree_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree_view.customContextMenuRequested.connect(self._show_asset_menu)
         self.search_box.textChanged.connect(self.tree_view.filter_items)
@@ -968,6 +977,7 @@ class MainWindow(QMainWindow):
             self._on_lockdown_scenario_completed
         )
         self.table_view.scenario_changed.connect(self._save_active_scenario)
+        self.table_view.scenario_changed.connect(self._update_asset_actions)
         self._build_preference_menu()
         self.content_stack = QStackedWidget()
         self.content_stack.addWidget(self.table_view)
@@ -2104,6 +2114,11 @@ class MainWindow(QMainWindow):
         self.btn_move_asset.setEnabled(
             enabled and signed_in and selected is not None
         )
+        self.btn_save_changes.setEnabled(
+            enabled
+            and getattr(self, "table_view", None) is not None
+            and self.table_view.scenario is not None
+        )
         self.action_test_construction.setEnabled(signed_in)
         self.action_admin_expiration.setEnabled(
             signed_in and self.current_mode != "TEST"
@@ -2113,6 +2128,32 @@ class MainWindow(QMainWindow):
         )
         self.action_import_admin_data.setEnabled(
             self.current_mode != "TEST"
+        )
+
+    def _on_asset_tree_mutation_state_changed(self, active: bool):
+        self.btn_expand_all_folders.setEnabled(not active)
+        self.btn_collapse_all_folders.setEnabled(not active)
+
+    def _run_asset_mutation(self, operation):
+        self.tree_view.set_mutation_active(True)
+        self._on_asset_tree_mutation_state_changed(True)
+        try:
+            operation()
+        finally:
+            self.tree_view.set_mutation_active(False)
+            self._on_asset_tree_mutation_state_changed(False)
+
+    def save_central_changes(self):
+        if self.table_view.scenario is None:
+            return
+        try:
+            self._save_active_scenario()
+        except (LookupError, ValueError, sqlite3.Error) as error:
+            self._show_asset_error(error)
+            return
+        self.statusBar().showMessage(
+            translate_text("Central panel changes saved.", self.language),
+            4000,
         )
 
     def _show_asset_menu(self, position):
@@ -2132,6 +2173,9 @@ class MainWindow(QMainWindow):
         exec_and_delete(menu, self.tree_view.viewport().mapToGlobal(position))
 
     def duplicate_asset(self):
+        self._run_asset_mutation(self._duplicate_asset)
+
+    def _duplicate_asset(self):
         if self.current_mode == "TEST":
             return
         selected = self._selected_asset()
@@ -2414,6 +2458,9 @@ class MainWindow(QMainWindow):
         return dialog.textValue(), accepted
 
     def add_asset(self):
+        self._run_asset_mutation(self._add_asset)
+
+    def _add_asset(self):
         if self.current_mode == "TEST":
             return
         if self.active_admin_id is None:
@@ -2500,6 +2547,9 @@ class MainWindow(QMainWindow):
         self._load_scenario(scenario_id)
 
     def edit_asset(self):
+        self._run_asset_mutation(self._edit_asset)
+
+    def _edit_asset(self):
         if self.current_mode == "TEST":
             return
         selected = self._selected_asset()
@@ -2542,6 +2592,9 @@ class MainWindow(QMainWindow):
             self._refresh_assets(select_asset=asset)
 
     def delete_asset(self):
+        self._run_asset_mutation(self._delete_asset)
+
+    def _delete_asset(self):
         if self.current_mode == "TEST":
             return
         selected = self._selected_asset()

@@ -36,6 +36,25 @@ class TestScenarioEditorDialog(unittest.TestCase):
         self.assertEqual(repository.update_scenario.call_args.args[4], "REDOUBLE")
         self.assertEqual(dialog.result(), dialog.DialogCode.Accepted)
 
+    def test_new_scenario_uses_suggested_name(self):
+        repository = Mock()
+        repository.get_next_scenario_name.return_value = "Scenario #1"
+        with patch(
+            "src.ui.dialogs.scenario_editor.Repository",
+            return_value=repository,
+        ):
+            dialog = ScenarioEditorDialog(1)
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.name_input.text(), "Scenario #1")
+
+        dialog.contract_input.setText("1NT")
+        dialog.save_scenario()
+
+        self.assertEqual(
+            repository.create_scenario.call_args.kwargs["name"],
+            "Scenario #1",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

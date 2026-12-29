@@ -77,10 +77,25 @@ class BoardEditorDialog(QDialog):
                 "for example AKQJ.T98.765.432."
             )
         )
+        pbn_actions = QHBoxLayout()
+        self.btn_pbn_randomize = QPushButton("Randomize remaining hands")
+        self.btn_pbn_randomize.setToolTip(
+            "Keep complete hands unchanged and randomly deal the remaining cards."
+        )
+        self.btn_pbn_randomize.clicked.connect(
+            self._randomize_pbn_remaining_hands
+        )
+        pbn_actions.addWidget(self.btn_pbn_randomize)
+        pbn_actions.addStretch()
+        pbn_layout.addLayout(pbn_actions)
         hand_form = QFormLayout()
         for seat in self.SEATS:
             hand_input = QLineEdit()
             hand_input.setPlaceholderText("AKQJ.T98.765.432")
+            hand_input.setMinimumHeight(38)
+            hand_input.setStyleSheet(
+                "font-family: monospace; font-size: 15px; padding: 7px 10px;"
+            )
             hand_input.textChanged.connect(self._update_validation)
             hand_input.textChanged.connect(
                 lambda _text, direction=seat: self._update_pbn_preview(direction)
@@ -96,6 +111,10 @@ class BoardEditorDialog(QDialog):
         pbn_layout.addWidget(self.pbn_validation_label)
         pbn_layout.addStretch()
         self.tabs.addTab(pbn_tab, "PBN input")
+        pbn_tab.setStyleSheet(
+            "QLineEdit { background: #172033; border: 1px solid #475569; "
+            "border-radius: 6px; color: #f8fafc; }"
+        )
 
         picker_tab = QWidget()
         picker_layout = QVBoxLayout(picker_tab)
@@ -146,11 +165,20 @@ class BoardEditorDialog(QDialog):
         for row, suit in enumerate(self.SUITS, start=1):
             suit_label = QLabel(self.SUIT_SYMBOLS[suit])
             suit_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            if suit in {"H", "D"}:
+                suit_label.setStyleSheet("color: #dc2626; font-size: 20px;")
+            else:
+                suit_label.setStyleSheet("color: #0f172a; font-size: 20px;")
             card_grid.addWidget(suit_label, row, 0)
             for column, rank in enumerate(self.RANKS_HIGH_TO_LOW, start=1):
                 card_code = f"{suit}{rank}"
                 button = QPushButton(f"{rank}{self.SUIT_SYMBOLS[suit]}")
-                button.setFixedSize(48, 34)
+                button.setFixedSize(50, 38)
+                button.setStyleSheet(
+                    "QPushButton { border: 1px solid #64748b; border-radius: 6px; "
+                    "font-size: 14px; font-weight: 700; }"
+                    "QPushButton:hover { border: 2px solid #38bdf8; }"
+                )
                 button.setToolTip(card_code)
                 button.clicked.connect(
                     lambda _checked=False, code=card_code: self._toggle_card(code)
@@ -167,19 +195,29 @@ class BoardEditorDialog(QDialog):
         picker_layout.addWidget(self.picker_validation_label)
         picker_layout.addStretch()
         self.tabs.addTab(picker_tab, "Visual card picker")
+        picker_tab.setStyleSheet(
+            "QLabel { padding: 2px; }"
+            "QComboBox { min-height: 34px; padding: 4px 10px; "
+            "border: 1px solid #475569; border-radius: 6px; }"
+        )
         layout.addWidget(self.tabs)
 
         self.dealer_combo = QComboBox()
+        self.dealer_combo.setMinimumWidth(190)
         for seat in self.SEATS:
             self.dealer_combo.addItem(seat, seat)
         self.vulnerability_combo = QComboBox()
+        self.vulnerability_combo.setMinimumWidth(190)
         for vulnerability in ("NONE", "NS", "EW", "BOTH"):
             self.vulnerability_combo.addItem(vulnerability, vulnerability)
         self.description_input = QLineEdit()
+        self.description_input.setMinimumWidth(300)
         details = QFormLayout()
         details.addRow("Dealer:", self.dealer_combo)
         details.addRow("Vulnerability:", self.vulnerability_combo)
         self.description_input.setPlaceholderText("Optional board name")
+        if self.board is None:
+            self.description_input.setText(self.repo.get_next_board_name())
         details.addRow("Board name:", self.description_input)
         layout.addLayout(details)
 
@@ -303,6 +341,98 @@ class BoardEditorDialog(QDialog):
             )
         return counts
 
+    def _randomize_pbn_remaining_hands(self):
+        hands = {
+            seat: widget.text().strip().upper()
+            for seat, widget in self.pbn_inputs.items()
+        }
+        fixed_hands = {}
+        assigned_cards = set()
+        empty_seats = []
+        try:
+            for seat in self.SEATS:
+                hand = hands[seat]
+                if not hand:
+                    empty_seats.append(seat)
+                    continue
+                normalized = self._validate_single_pbn_hand(seat, hand)
+                fixed_hands[seat] = normalized
+
+            if not empty_seats:
+                raise ValueError("At least one hand must be left empty.")
+            for hand in fixed_hands.values():
+                cards = {
+                    f"{suit}{rank}"
+                    for suit, ranks in PbnParser.parse_hand(hand).items()
+                    for rank in ranks
+                }
+                if assigned_cards & cards:
+                    raise ValueError("The entered hands contain duplicate cards.")
+                assigned_cards.update(cards)
+
+            remaining_cards = [
+                f"{suit}{rank}"
+                for suit in self.SUITS
+                for rank in self.RANKS_HIGH_TO_LOW
+                if f"{suit}{rank}" not in assigned_cards
+            ]
+            if len(remaining_cards) != 13 * len(empty_seats):
+                raise ValueError(
+                    "Entered hands must be complete and contain no duplicate cards."
+                )
+
+            random.shuffle(remaining_cards)
+            for index, seat in enumerate(empty_seats):
+                assigned = remaining_cards[index * 13:(index + 1) * 13]
+                hands[seat] = self._cards_to_pbn(assigned)
+            for seat in self.SEATS:
+                self.pbn_inputs[seat].setText(hands[seat])
+        except ValueError as error:
+            self.pbn_validation_label.setText(f"Unable to randomize: {error}")
+            return False
+        return True
+
+    @classmethod
+    def _validate_single_pbn_hand(cls, seat: str, hand: str) -> str:
+        suits = hand.split(".")
+        if len(suits) != 4:
+            raise ValueError(
+                f"{seat} must be a complete 13-card hand before randomizing."
+            )
+        if any(
+            rank not in set(RANKS) | {"-"}
+            for suit in suits
+            for rank in suit
+        ):
+            raise ValueError(f"{seat} must use valid four-suit PBN notation.")
+        if any("-" in suit and suit != "-" for suit in suits):
+            raise ValueError(f"{seat} must use a single dash for a void suit.")
+        if any(
+            len(suit.replace("-", "")) != len(set(suit.replace("-", "")))
+            for suit in suits
+        ):
+            raise ValueError(f"{seat} has a duplicate card in one or more suits.")
+        if sum(len(ranks.replace("-", "")) for ranks in suits) != 13:
+            raise ValueError(
+                f"{seat} must be a complete 13-card hand before randomizing."
+            )
+        return hand
+
+    @classmethod
+    def _cards_to_pbn(cls, cards: list[str]) -> str:
+        ranks_by_suit = {suit: set() for suit in cls.SUITS}
+        for card in cards:
+            ranks_by_suit[card[0]].add(card[1:])
+        return ".".join(
+            "".join(
+                rank
+                for rank in cls.RANKS_HIGH_TO_LOW
+                if rank in ranks_by_suit[suit]
+            )
+            or "-"
+            for suit in cls.SUITS
+        )
+
     def _update_pbn_preview(self, seat: str):
         parsed_hand = PbnParser.parse_hand(self.pbn_inputs[seat].text())
         cards = [
@@ -349,7 +479,9 @@ class BoardEditorDialog(QDialog):
                 counts[assigned_seat] += 1
                 color = self.SEAT_COLORS[assigned_seat]
                 button.setStyleSheet(
-                    f"background-color: {color}; color: white; font-weight: bold;"
+                    f"background-color: {color}; color: white; "
+                    "border: 1px solid #e2e8f0; border-radius: 6px; "
+                    "font-size: 14px; font-weight: bold;"
                 )
                 button.setToolTip(f"{code}: {assigned_seat} (click to unassign)")
             else:
@@ -357,7 +489,8 @@ class BoardEditorDialog(QDialog):
                 text_color = "#b91c1c" if suit in {"H", "D"} else "#111827"
                 button.setStyleSheet(
                     f"background-color: #f8fafc; color: {text_color}; "
-                    "border: 1px solid #64748b;"
+                    "border: 1px solid #64748b; border-radius: 6px; "
+                    "font-size: 14px; font-weight: 700;"
                 )
                 button.setToolTip(f"{code}: unassigned; click to assign to {selected_seat}")
         counts_are_complete = all(

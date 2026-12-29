@@ -16,9 +16,15 @@ from src.ui.i18n import translate_text
 
 
 class AssetNameDelegate(QStyledItemDelegate):
+    editor_state_changed = pyqtSignal(bool)
+
     def createEditor(self, parent, _option, _index):
         editor = QLineEdit(parent)
         editor.setMinimumHeight(32)
+        editor.destroyed.connect(
+            lambda: self.editor_state_changed.emit(False)
+        )
+        self.editor_state_changed.emit(True)
         return editor
 
     def updateEditorGeometry(self, editor, option, index):
@@ -36,6 +42,7 @@ class TreeView(QTreeWidget):
     """Hierarchical tree view for folders, cases, boards, and scenarios."""
     node_selected = pyqtSignal(str, int)
     node_double_clicked = pyqtSignal(str, int)
+    mutation_state_changed = pyqtSignal(bool)
 
     ASSET_PRESENTATION = {
         "folder": (
@@ -66,14 +73,63 @@ class TreeView(QTreeWidget):
         self.setHeaderLabel("Asset tree (Folder / Case / Board / Scenario)")
         self.setMinimumWidth(320)
         self.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.setItemDelegateForColumn(0, AssetNameDelegate(self))
         self.current_language = "en"
+        self._mutation_active = False
+        self._rename_active = False
+        self._expansion_snapshot = {}
         self.setEditTriggers(QTreeWidget.EditTrigger.NoEditTriggers)
         self.repo = Repository()
         self._tree_zoom_font_size_px: Optional[int] = None
+        self.name_delegate = AssetNameDelegate(self)
+        self.name_delegate.editor_state_changed.connect(
+            self._set_rename_active
+        )
+        self.setItemDelegateForColumn(0, self.name_delegate)
         self.currentItemChanged.connect(self.on_current_item_changed)
         self.itemDoubleClicked.connect(self.on_item_double_clicked)
+        self.itemExpanded.connect(self._restore_locked_expansion)
+        self.itemCollapsed.connect(self._restore_locked_expansion)
         self.load_tree_data(admin_id=None)
+
+    def set_mutation_active(self, active: bool):
+        self._mutation_active = active
+        self._update_items_expandable()
+
+    def _set_rename_active(self, active: bool):
+        self._rename_active = active
+        self._update_items_expandable()
+
+    def _update_items_expandable(self):
+        locked = self._mutation_active or self._rename_active
+        if locked and not self._expansion_snapshot:
+            self._expansion_snapshot = {
+                id(item): (item, item.isExpanded())
+                for item in self._iter_items()
+            }
+        elif not locked:
+            self._expansion_snapshot.clear()
+        expandable = not locked
+        self.setItemsExpandable(expandable)
+        self.mutation_state_changed.emit(not expandable)
+
+    def _iter_items(self):
+        pending = [
+            self.topLevelItem(index)
+            for index in range(self.topLevelItemCount())
+        ]
+        while pending:
+            item = pending.pop()
+            yield item
+            pending.extend(
+                item.child(index) for index in range(item.childCount())
+            )
+
+    def _restore_locked_expansion(self, item: QTreeWidgetItem):
+        if not (self._mutation_active or self._rename_active):
+            return
+        previous = self._expansion_snapshot.get(id(item))
+        if previous is not None and item.isExpanded() != previous[1]:
+            item.setExpanded(previous[1])
 
     def keyPressEvent(self, event):
         zoom_modifiers = (

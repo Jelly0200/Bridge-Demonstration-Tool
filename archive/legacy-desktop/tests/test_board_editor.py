@@ -209,6 +209,34 @@ class TestBoardEditor(unittest.TestCase):
         )
         self.assertTrue(dialog._picker_is_valid())
 
+    def test_pbn_randomizer_preserves_complete_hands_and_fills_blank_hands(self):
+        dialog = BoardEditorDialog(case_id=self.case_id)
+        self.addCleanup(dialog.close)
+        dialog.pbn_inputs["SOUTH"].setText(HANDS["SOUTH"])
+
+        self.assertTrue(dialog._randomize_pbn_remaining_hands())
+        self.assertEqual(dialog.pbn_inputs["SOUTH"].text(), HANDS["SOUTH"])
+        self.assertTrue(dialog._pbn_is_valid())
+        self.assertTrue(all(len(preview.cards) == 13 for preview in dialog.pbn_hand_previews.values()))
+
+    def test_new_board_name_uses_persistent_board_counter(self):
+        first = BoardEditorDialog(case_id=self.case_id)
+        self.addCleanup(first.close)
+        self.assertEqual(first.description_input.text(), "Board #1")
+        first.pbn_inputs["SOUTH"].setText(HANDS["SOUTH"])
+        for seat in ("WEST", "NORTH", "EAST"):
+            first.pbn_inputs[seat].setText(HANDS[seat])
+        with patch("src.ui.dialogs.board_editor.QMessageBox.information"):
+            first.save_board()
+        self.assertEqual(
+            self.repo.get_board_by_id(first.saved_board_id).description,
+            "Board #1",
+        )
+
+        second = BoardEditorDialog(case_id=self.case_id)
+        self.addCleanup(second.close)
+        self.assertEqual(second.description_input.text(), "Board #2")
+
     def test_editing_selected_board_updates_its_saved_deal(self):
         board_id = self.repo.save_board(
             case_id=self.case_id,
